@@ -8,7 +8,6 @@ import io.getunleash.event.UnleashSubscriber;
 import io.getunleash.repository.ToggleBootstrapProvider;
 import io.getunleash.util.UnleashConfig;
 import io.getunleash.util.UnleashScheduledExecutorImpl;
-import io.quarkus.arc.Arc;
 import io.quarkus.arc.ArcContainer;
 import io.quarkus.arc.InstanceHandle;
 
@@ -16,7 +15,40 @@ public class UnleashCreator {
 
     private static final Logger LOGGER = Logger.getLogger(UnleashCreator.class);
 
+    /**
+     * Creates the Unleash client exposed as a CDI bean. Called at runtime by the service registered in
+     * {@code UnleashProcessor}.
+     */
+    public static Unleash createUnleashService(UnleashRuntimeTimeConfig unleashRuntimeTimeConfig, String defaultAppName,
+            ArcContainer arcContainer) {
+        if (!unleashRuntimeTimeConfig.active()) {
+            LOGGER.info("Unleash extension disabled from configuration");
+            return new NoOpUnleash();
+        }
+        String app = unleashRuntimeTimeConfig.appName().orElse(defaultAppName);
+        Unleash unleash = createUnleash(unleashRuntimeTimeConfig, app, arcContainer);
+        LOGGER.infof("Unleash client application '%s' fetch feature toggle names: %s", app,
+                unleash.more().getFeatureToggleNames());
+        return unleash;
+    }
+
+    /**
+     * Shuts down the Unleash client. Failures are logged and not rethrown so they don't block application shutdown.
+     */
+    public static void shutdown(Unleash unleash) {
+        try {
+            unleash.shutdown();
+        } catch (Exception e) {
+            LOGGER.error("The shutdown of the Unleash client failed", e);
+        }
+    }
+
     public static Unleash createUnleash(UnleashRuntimeTimeConfig unleashRuntimeTimeConfig, String name) {
+        return createUnleash(unleashRuntimeTimeConfig, name, null);
+    }
+
+    public static Unleash createUnleash(UnleashRuntimeTimeConfig unleashRuntimeTimeConfig, String name,
+            ArcContainer arcContainer) {
         UnleashConfig.Builder builder = UnleashConfig.builder()
                 .unleashAPI(unleashRuntimeTimeConfig.url())
                 .appName(name)
@@ -49,10 +81,9 @@ public class UnleashCreator {
         }
 
         /*
-         * The Arc container will be null in tests when @InjectUnleash is used.
+         * The Arc container is null in tests when @InjectUnleash is used.
          * TODO Make the Unleash client managed by CDI when @InjectUnleash is used.
          */
-        ArcContainer arcContainer = Arc.container();
         if (arcContainer != null) {
 
             try (InstanceHandle<UnleashSubscriber> unleashSubscriber = arcContainer.instance(UnleashSubscriber.class)) {

@@ -4,6 +4,7 @@ import static io.quarkiverse.unleash.UnleashProcessor.FEATURE_NAME;
 import static io.quarkus.runtime.LaunchMode.DEVELOPMENT;
 
 import java.io.Closeable;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.*;
 import java.util.function.Supplier;
@@ -196,10 +197,41 @@ public class UnleashDevServiceProcessor {
         }
     }
 
-    public static class UnleashRunningDevService extends DevServicesResultBuildItem.RunningDevService {
+    public static class UnleashRunningDevService implements Closeable {
+
+        private final String name;
+        private final String containerId;
+        private final Closeable closeable;
+        private final Map<String, String> config;
 
         public UnleashRunningDevService(String name, String containerId, Closeable closeable, Map<String, String> config) {
-            super(name, containerId, closeable, config);
+            this.name = name;
+            this.containerId = containerId;
+            this.closeable = closeable;
+            this.config = config;
+        }
+
+        public boolean isOwner() {
+            return closeable != null;
+        }
+
+        public Map<String, String> getConfig() {
+            return config;
+        }
+
+        public DevServicesResultBuildItem toBuildItem() {
+            return DevServicesResultBuildItem.discovered()
+                    .feature(name)
+                    .containerId(containerId)
+                    .config(config)
+                    .build();
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (closeable != null) {
+                closeable.close();
+            }
         }
     }
 

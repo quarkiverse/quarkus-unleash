@@ -5,6 +5,7 @@ import static io.quarkiverse.unleash.devservices.UnleashDevServiceProcessor.PROP
 import static io.quarkus.runtime.LaunchMode.DEVELOPMENT;
 
 import java.io.Closeable;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.*;
 import java.util.function.Supplier;
@@ -131,7 +132,7 @@ public class UnleashDbDevServiceProcessor {
             return null;
         }
 
-        if (!dockerStatusBuildItem.isDockerAvailable()) {
+        if (!dockerStatusBuildItem.isContainerRuntimeAvailable()) {
             log.warn(
                     "Docker isn't working, please configure the unleash URL property ("
                             + PROP_UNLEASH_URL + ").");
@@ -258,7 +259,11 @@ public class UnleashDbDevServiceProcessor {
 
     }
 
-    public static class UnleashDbRunningDevService extends DevServicesResultBuildItem.RunningDevService {
+    public static class UnleashDbRunningDevService implements Closeable {
+
+        private final String name;
+        private final String containerId;
+        private final Closeable closeable;
 
         public String dbHost;
         public String dbUsername;
@@ -268,17 +273,38 @@ public class UnleashDbDevServiceProcessor {
         public int dbPort;
 
         public UnleashDbRunningDevService(String name, String containerId, Closeable closeable) {
-            super(name, containerId, closeable, Map.of());
+            this.name = name;
+            this.containerId = containerId;
+            this.closeable = closeable;
         }
 
         public UnleashDbRunningDevService(String name, String containerId, Closeable closeable, String dbHost, int dbPort,
                 String dbName, String dbUsername, String dbPassword) {
-            super(name, containerId, closeable, Map.of());
+            this(name, containerId, closeable);
             this.dbHost = dbHost;
             this.dbPort = dbPort;
             this.dbName = dbName;
             this.dbUsername = dbUsername;
             this.dbPassword = dbPassword;
+        }
+
+        public boolean isOwner() {
+            return closeable != null;
+        }
+
+        public DevServicesResultBuildItem toBuildItem() {
+            return DevServicesResultBuildItem.discovered()
+                    .feature(name)
+                    .containerId(containerId)
+                    .config(Map.of())
+                    .build();
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (closeable != null) {
+                closeable.close();
+            }
         }
     }
 
