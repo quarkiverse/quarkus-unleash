@@ -1,7 +1,6 @@
 package io.quarkiverse.unleash;
 
 import static io.quarkus.arc.deployment.ValidationPhaseBuildItem.ValidationErrorBuildItem;
-import static io.quarkus.deployment.annotations.ExecutionTime.RUNTIME_INIT;
 
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -33,16 +32,18 @@ import io.quarkiverse.unleash.runtime.DefaultUnleashJsonMapper;
 import io.quarkiverse.unleash.runtime.FeatureToggleProducer;
 import io.quarkiverse.unleash.runtime.ToggleVariantProducer;
 import io.quarkiverse.unleash.runtime.ToggleVariantStringProducer;
-import io.quarkiverse.unleash.runtime.UnleashLifecycleManager;
-import io.quarkiverse.unleash.runtime.UnleashRecorder;
+import io.quarkiverse.unleash.runtime.UnleashCreator;
+import io.quarkiverse.unleash.runtime.UnleashRuntimeTimeConfig;
+import io.quarkus.arc.ArcContainer;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.GeneratedBeanBuildItem;
 import io.quarkus.arc.deployment.GeneratedBeanGizmoAdaptor;
 import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
 import io.quarkus.arc.deployment.UnremovableBeanBuildItem;
+import io.quarkus.core.Phase;
+import io.quarkus.core.deployment.service.ServiceRegistrar;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
-import io.quarkus.deployment.annotations.Record;
 import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
 import io.quarkus.deployment.builditem.ExtensionSslNativeSupportBuildItem;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
@@ -56,6 +57,7 @@ import io.quarkus.gizmo.FieldCreator;
 import io.quarkus.gizmo.MethodCreator;
 import io.quarkus.gizmo.MethodDescriptor;
 import io.quarkus.gizmo.ResultHandle;
+import io.quarkus.runtime.ApplicationConfig;
 import io.quarkus.runtime.util.HashUtil;
 
 public class UnleashProcessor {
@@ -72,11 +74,23 @@ public class UnleashProcessor {
     private static final DotName DN_PRIMITIVE_BOOLEAN = DotName.createSimple(boolean.class);
 
     @BuildStep
-    @Record(RUNTIME_INIT)
-    SyntheticBeanBuildItem createUnleashSyntheticBean(UnleashRecorder unleashRecorder) {
+    SyntheticBeanBuildItem createUnleashSyntheticBean(ServiceRegistrar serviceRegistrar, ApplicationConfig applicationConfig) {
+        // quarkus.application.name is fixed at build time, so the fallback app name can be captured by the lambda.
+        String defaultAppName = applicationConfig.name().orElse("default-app-name");
+
+        serviceRegistrar.forService(Unleash.class)
+                .atPhase(Phase.DATA)
+                .require(UnleashRuntimeTimeConfig.class)
+                .require(ArcContainer.class)
+                .onStart((ctx, config, arcContainer) -> {
+                    Unleash unleash = UnleashCreator.createUnleashService(config, defaultAppName, arcContainer);
+                    ctx.onStop(() -> UnleashCreator.shutdown(unleash));
+                    return unleash;
+                });
+
         return SyntheticBeanBuildItem.configure(Unleash.class)
                 .scope(ApplicationScoped.class)
-                .supplier(unleashRecorder.getSupplier())
+                .serviceValue(Unleash.class)
                 .setRuntimeInit()
                 .done();
     }
@@ -120,7 +134,7 @@ public class UnleashProcessor {
     AdditionalBeanBuildItem additionalBeans() {
         return AdditionalBeanBuildItem.builder()
                 .setUnremovable()
-                .addBeanClasses(UnleashLifecycleManager.class, FeatureToggle.class, FeatureToggleProducer.class,
+                .addBeanClasses(FeatureToggle.class, FeatureToggleProducer.class,
                         DefaultUnleashJsonMapper.class, ToggleVariantProducer.class, ToggleVariantStringProducer.class,
                         UnleashSubscriber.class)
                 .build();

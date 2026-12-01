@@ -10,12 +10,15 @@
 
 ## Compatibility
 
-Quarkus Unleash provides two different version streams, one compatible with Quarkus 2.x and the other compatible with Quarkus 3.x.
+Quarkus Unleash provides three version streams, compatible with Quarkus 2.x, 3.x and 4.x.
 
 | Quarkus | Quarkus Unleash | Documentation                                                                                        |
 |---------|-----------------|------------------------------------------------------------------------------------------------------|
 | 2.x     | 0.x             | [Documentation](https://quarkiverse.github.io/quarkiverse-docs/quarkus-unleash/0.x/index.html) |
 | 3.x     | 1.x             | [Documentation](https://quarkiverse.github.io/quarkiverse-docs/quarkus-unleash/dev/index.html) |
+| 4.x     | 2.x             | [Documentation](https://quarkiverse.github.io/quarkiverse-docs/quarkus-unleash/dev/index.html) |
+
+2.x targets Quarkus 4 and requires JDK 21. If you are still on Quarkus 3, stay on 1.15.x.
 
 Use the latest version of the corresponding stream, [the list of versions is available on Maven Central](https://central.sonatype.com/artifact/io.quarkiverse.unleash/quarkus-unleash-parent).
 
