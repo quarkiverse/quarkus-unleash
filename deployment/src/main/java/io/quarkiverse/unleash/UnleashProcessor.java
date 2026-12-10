@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
 import jakarta.enterprise.inject.spi.InjectionPoint;
 import jakarta.inject.Inject;
@@ -26,22 +27,21 @@ import org.jboss.jandex.Type;
 
 import io.getunleash.Unleash;
 import io.getunleash.event.UnleashSubscriber;
+import io.getunleash.repository.ToggleBootstrapProvider;
 import io.getunleash.variant.Variant;
 import io.quarkiverse.unleash.runtime.AbstractVariantProducer;
 import io.quarkiverse.unleash.runtime.DefaultUnleashJsonMapper;
 import io.quarkiverse.unleash.runtime.FeatureToggleProducer;
 import io.quarkiverse.unleash.runtime.ToggleVariantProducer;
 import io.quarkiverse.unleash.runtime.ToggleVariantStringProducer;
-import io.quarkiverse.unleash.runtime.UnleashCreator;
+import io.quarkiverse.unleash.runtime.UnleashBeanCreator;
+import io.quarkiverse.unleash.runtime.UnleashBeanDestroyer;
 import io.quarkiverse.unleash.runtime.UnleashRuntimeTimeConfig;
-import io.quarkus.arc.ArcContainer;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.GeneratedBeanBuildItem;
 import io.quarkus.arc.deployment.GeneratedBeanGizmoAdaptor;
 import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
 import io.quarkus.arc.deployment.UnremovableBeanBuildItem;
-import io.quarkus.core.Phase;
-import io.quarkus.core.deployment.service.ServiceRegistrar;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
@@ -74,23 +74,19 @@ public class UnleashProcessor {
     private static final DotName DN_PRIMITIVE_BOOLEAN = DotName.createSimple(boolean.class);
 
     @BuildStep
-    SyntheticBeanBuildItem createUnleashSyntheticBean(ServiceRegistrar serviceRegistrar, ApplicationConfig applicationConfig) {
+    SyntheticBeanBuildItem createUnleashSyntheticBean(ApplicationConfig applicationConfig) {
         // quarkus.application.name is fixed at build time, so the fallback app name can be captured by the lambda.
         String defaultAppName = applicationConfig.name().orElse("default-app-name");
 
-        serviceRegistrar.forService(Unleash.class)
-                .atPhase(Phase.DATA)
-                .require(UnleashRuntimeTimeConfig.class)
-                .require(ArcContainer.class)
-                .onStart((ctx, config, arcContainer) -> {
-                    Unleash unleash = UnleashCreator.createUnleashService(config, defaultAppName, arcContainer);
-                    ctx.onStop(() -> UnleashCreator.shutdown(unleash));
-                    return unleash;
-                });
-
         return SyntheticBeanBuildItem.configure(Unleash.class)
                 .scope(ApplicationScoped.class)
-                .serviceValue(Unleash.class)
+                .addInjectionPoint(Type.create(UnleashRuntimeTimeConfig.class))
+                .addInjectionPoint(ParameterizedType.create(Instance.class, Type.create(UnleashSubscriber.class)))
+                .addInjectionPoint(ParameterizedType.create(Instance.class, Type.create(ToggleBootstrapProvider.class)))
+                .param("defaultAppName", defaultAppName)
+                .creator(UnleashBeanCreator.class)
+                .destroyer(UnleashBeanDestroyer.class)
+                .startup()
                 .setRuntimeInit()
                 .done();
     }
