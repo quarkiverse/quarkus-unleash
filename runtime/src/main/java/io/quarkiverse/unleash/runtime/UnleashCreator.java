@@ -1,5 +1,7 @@
 package io.quarkiverse.unleash.runtime;
 
+import jakarta.enterprise.inject.Instance;
+
 import org.jboss.logging.Logger;
 
 import io.getunleash.DefaultUnleash;
@@ -8,15 +10,46 @@ import io.getunleash.event.UnleashSubscriber;
 import io.getunleash.repository.ToggleBootstrapProvider;
 import io.getunleash.util.UnleashConfig;
 import io.getunleash.util.UnleashScheduledExecutorImpl;
-import io.quarkus.arc.Arc;
-import io.quarkus.arc.ArcContainer;
-import io.quarkus.arc.InstanceHandle;
 
 public class UnleashCreator {
 
     private static final Logger LOGGER = Logger.getLogger(UnleashCreator.class);
 
+    /**
+     * Creates the Unleash client exposed as a CDI bean. Called at runtime by {@link UnleashBeanCreator}.
+     */
+    public static Unleash createUnleashClient(UnleashRuntimeTimeConfig unleashRuntimeTimeConfig, String defaultAppName,
+            Instance<UnleashSubscriber> unleashSubscribers,
+            Instance<ToggleBootstrapProvider> toggleBootstrapProviders) {
+        if (!unleashRuntimeTimeConfig.active()) {
+            LOGGER.info("Unleash extension disabled from configuration");
+            return new NoOpUnleash();
+        }
+        String app = unleashRuntimeTimeConfig.appName().orElse(defaultAppName);
+        Unleash unleash = createUnleash(unleashRuntimeTimeConfig, app, unleashSubscribers, toggleBootstrapProviders);
+        LOGGER.infof("Unleash client application '%s' fetch feature toggle names: %s", app,
+                unleash.more().getFeatureToggleNames());
+        return unleash;
+    }
+
+    /**
+     * Shuts down the Unleash client. Failures are logged and not rethrown so they don't block application shutdown.
+     */
+    public static void shutdown(Unleash unleash) {
+        try {
+            unleash.shutdown();
+        } catch (Exception e) {
+            LOGGER.error("The shutdown of the Unleash client failed", e);
+        }
+    }
+
     public static Unleash createUnleash(UnleashRuntimeTimeConfig unleashRuntimeTimeConfig, String name) {
+        return createUnleash(unleashRuntimeTimeConfig, name, null, null);
+    }
+
+    private static Unleash createUnleash(UnleashRuntimeTimeConfig unleashRuntimeTimeConfig, String name,
+            Instance<UnleashSubscriber> unleashSubscribers,
+            Instance<ToggleBootstrapProvider> toggleBootstrapProviders) {
         UnleashConfig.Builder builder = UnleashConfig.builder()
                 .unleashAPI(unleashRuntimeTimeConfig.url())
                 .appName(name)
@@ -48,29 +81,17 @@ public class UnleashCreator {
             builder.disablePolling();
         }
 
-        /*
-         * The Arc container will be null in tests when @InjectUnleash is used.
-         * TODO Make the Unleash client managed by CDI when @InjectUnleash is used.
-         */
-        ArcContainer arcContainer = Arc.container();
-        if (arcContainer != null) {
+        if (unleashSubscribers != null && unleashSubscribers.isResolvable()) {
+            UnleashSubscriber unleashSubscriber = unleashSubscribers.get();
+            LOGGER.debugf("Found UnleashSubscriber instance: %s", unleashSubscriber.getClass().getName());
+            builder.subscriber(unleashSubscriber);
+        }
 
-            try (InstanceHandle<UnleashSubscriber> unleashSubscriber = arcContainer.instance(UnleashSubscriber.class)) {
-                if (unleashSubscriber.isAvailable()) {
-                    LOGGER.debugf("Found UnleashSubscriber instance: %s",
-                            unleashSubscriber.getBean().getImplementationClass().getName());
-                    builder.subscriber(unleashSubscriber.get());
-                }
-            }
-
-            try (InstanceHandle<ToggleBootstrapProvider> toggleBootstrapProvider = arcContainer
-                    .instance(ToggleBootstrapProvider.class)) {
-                if (toggleBootstrapProvider.isAvailable()) {
-                    LOGGER.debugf("Found ToggleBootstrapProvider instance: %s",
-                            toggleBootstrapProvider.getBean().getImplementationClass().getName());
-                    builder.toggleBootstrapProvider(toggleBootstrapProvider.get());
-                }
-            }
+        if (toggleBootstrapProviders != null && toggleBootstrapProviders.isResolvable()) {
+            ToggleBootstrapProvider toggleBootstrapProvider = toggleBootstrapProviders.get();
+            LOGGER.debugf("Found ToggleBootstrapProvider instance: %s",
+                    toggleBootstrapProvider.getClass().getName());
+            builder.toggleBootstrapProvider(toggleBootstrapProvider);
         }
 
         return new DefaultUnleash(builder.build());
